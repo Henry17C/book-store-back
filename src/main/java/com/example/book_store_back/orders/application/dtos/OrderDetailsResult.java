@@ -4,11 +4,11 @@ import java.math.BigDecimal;
 import java.util.List;
 
 public record OrderDetailsResult(
-        String orderId,
+        String id,
         String status,
 
-        BigDecimal subtotalLibros, // order.calculateTarifa0()
-        BigDecimal costoEnvioBase, // order.calculateTarifa15()
+        BigDecimal booksSubtotal, // order.calculateTarifa0()
+        BigDecimal shippingCost, // order.calculateTarifa15()
         BigDecimal iva, // order.calculateIva15()
         BigDecimal totalAmount, // order.calculateTotal()
         String cancellationReason,
