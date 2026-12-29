@@ -9,7 +9,7 @@ CREATE TABLE books (
     isbn VARCHAR(20) NOT NULL UNIQUE,
     format VARCHAR(50) NOT NULL,
     language VARCHAR(50) NOT NULL,
-    release_date DATE NOT NULL,
+    release_date DATETIME2 NOT NULL,
     synopsis VARCHAR(MAX) NOT NULL,
     
     -- Value Object Money aplanado en columnas
@@ -21,7 +21,7 @@ CREATE TABLE books (
     has_stock BIT NOT NULL DEFAULT 1,         -- 1 = TRUE
     is_recommended BIT NOT NULL DEFAULT 0,    -- 0 = FALSE
     status VARCHAR(50) NOT NULL, 
-    average_rating DECIMAL(3, 2) DEFAULT 0.0,
+    average_rating FLOAT NOT NULL DEFAULT 0.0,
     total_reviews INT DEFAULT 0
 );
 
@@ -54,11 +54,10 @@ CREATE TABLE reviews (
     user_id UNIQUEIDENTIFIER NOT NULL,
     rating INT NOT NULL CHECK (rating >= 1 AND rating <= 5),
     comment VARCHAR(MAX) NOT NULL,
-    
 
     created_at DATETIME2 NOT NULL DEFAULT SYSDATETIME(),
     updated_at DATETIME2,
-    
-    is_archived BIT NOT NULL DEFAULT 0,       -- 0 = FALSE
+
+    is_active BIT NOT NULL DEFAULT 1,
     CONSTRAINT fk_review_book FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE CASCADE
 );
