@@ -7,11 +7,13 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.stereotype.Repository;
 
 import com.example.book_store_back.inventory.application.dtos.inventory.PageResult;
 import com.example.book_store_back.inventory.application.ports.InventoryRepository;
 import com.example.book_store_back.inventory.domain.InventoryItem;
+import com.example.book_store_back.inventory.domain.OrderId;
 import com.example.book_store_back.inventory.domain.ProductId;
 import com.example.book_store_back.inventory.infrastructure.persistence.entity.InventoryItemEntity;
 import com.example.book_store_back.inventory.infrastructure.persistence.jpa.InventoryRepositorySpring;
@@ -74,6 +76,20 @@ public class InventoryRepositoryAdapter implements InventoryRepository {
                 entityPage.getNumber(),
                 entityPage.getTotalPages(),
                 entityPage.getTotalElements());
+    }
+
+    @Override
+    public List<InventoryItem> findAllByReservationOrderId(OrderId orderId) {
+        if (orderId == null || orderId.value() == null) {
+            return List.of();
+        }
+
+        String normalizedOrderId = orderId.value().trim().toLowerCase();
+
+        return inventoryRepositorySpring.findAllByReservationOrderIdIgnoreCase(normalizedOrderId)
+                .stream()
+                .map(InventoryItemMapper::toDomain)
+                .toList();
     }
 
 }

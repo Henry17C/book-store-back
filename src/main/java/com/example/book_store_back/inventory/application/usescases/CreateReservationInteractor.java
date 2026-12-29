@@ -12,6 +12,11 @@ import com.example.book_store_back.shared.domain.events.OrderCreatedEvent;
 import com.example.book_store_back.shared.domain.events.StockReservedEvent;
 import com.example.book_store_back.shared.domain.events.StockReservedFailedEvent;
 
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.retry.annotation.Backoff;
+import org.springframework.retry.annotation.Retryable;
+import org.springframework.transaction.annotation.Transactional;
+
 public class CreateReservationInteractor implements CreateReservationUseCase {
 
     private final InventoryRepository inventoryRepository;
@@ -28,7 +33,14 @@ public class CreateReservationInteractor implements CreateReservationUseCase {
     }
 
     @Override
+    @Retryable(
+        retryFor = ObjectOptimisticLockingFailureException.class,
+        maxAttempts = 3, 
+        backoff = @Backoff(delay = 150)
+    )
+    @Transactional // Usa la transacción que ya viene abierta desde Órdenes
     public void execute(OrderCreatedEvent event) {
+        System.out.println("⚙️ [INVENTARIO] Buscando stock para la orden: " + event.orderId());
 
         OrderId orderId = new OrderId(event.orderId());
         LocalDateTime expiresAt = LocalDateTime.now().plusMinutes(reservationMinutes);
@@ -43,16 +55,19 @@ public class CreateReservationInteractor implements CreateReservationUseCase {
                                 "Inventario no encontrado para el producto: " + productId.value()));
 
                 inventoryItem.reserve(orderId, quantityToReserve, expiresAt);
-
                 inventoryRepository.save(inventoryItem);
             });
+            
+            System.out.println("✅ [INVENTARIO] Stock reservado. Disparando evento hacia Órdenes...");
             domainEventPublisher.publish(new StockReservedEvent(orderId.value()));
 
         } catch (IllegalArgumentException e) {
+            System.err.println("❌ [INVENTARIO] Error: Producto no encontrado.");
             domainEventPublisher.publish(new StockReservedFailedEvent(orderId.value(), "PRODUCT_NOT_FOUND"));
             throw e;
 
         } catch (IllegalStateException e) {
+            System.err.println("❌ [INVENTARIO] Error: Sin stock suficiente.");
             domainEventPublisher.publish(new StockReservedFailedEvent(orderId.value(), "OUT_OF_STOCK"));
             throw e;
         }

@@ -6,6 +6,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 
 //Aggregate
 public class InventoryItem {
@@ -87,15 +88,32 @@ public class InventoryItem {
 
     // Paso 1 de la Saga: El Listener pide reservar
     public void reserve(OrderId orderId, Quantity quantityToReserve, LocalDateTime expiresAt) {
+        Objects.requireNonNull(orderId, "orderId es obligatorio");
+        Objects.requireNonNull(quantityToReserve, "quantityToReserve es obligatorio");
+        Objects.requireNonNull(expiresAt, "expiresAt es obligatorio");
+
+        if (quantityToReserve.value() <= 0) {
+            throw new IllegalArgumentException("La cantidad a reservar debe ser mayor que cero");
+        }
+
+        // Idempotencia: si el evento llega dos veces para la misma orden, no duplicar reserva
+        boolean alreadyReserved = activeReservations.stream()
+                .anyMatch(r -> r.orderId().equals(orderId));
+        if (alreadyReserved) {
+            return;
+        }
+
         if (getAvailableStock().value() < quantityToReserve.value()) {
             throw new IllegalStateException("Stock insuficiente para el producto: " + productId.value());
         }
 
-        // Evitar duplicar reservas si el evento llega dos veces
-        boolean alreadyReserved = activeReservations.stream().anyMatch(r -> r.orderId().equals(orderId));
-        if (!alreadyReserved) {
-            this.activeReservations.add(new Reservation(orderId, quantityToReserve, expiresAt));
-        }
+        this.activeReservations.add(new Reservation(
+        null,
+        orderId,
+        UUID.fromString(this.id.value().trim()),
+        quantityToReserve,
+        expiresAt
+));
     }
 
     // Paso 2 de la Saga: Se confirma el pago, ahora SÍ quita el stock físico

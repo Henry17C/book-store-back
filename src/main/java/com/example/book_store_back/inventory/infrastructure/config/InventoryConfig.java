@@ -4,9 +4,12 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import com.example.book_store_back.inventory.application.dtos.reservation.CommitReservationCommand;
 import com.example.book_store_back.inventory.application.ports.InventoryRepository;
 import com.example.book_store_back.inventory.application.usescases.AddStockInteractor;
 import com.example.book_store_back.inventory.application.usescases.AddStockUseCase;
+import com.example.book_store_back.inventory.application.usescases.CommitReservationInteractor;
+import com.example.book_store_back.inventory.application.usescases.CommitReservationUseCase;
 import com.example.book_store_back.inventory.application.usescases.CreateInventoryItemInteractor;
 import com.example.book_store_back.inventory.application.usescases.CreateInventoryItemUseCase;
 import com.example.book_store_back.inventory.application.usescases.CreateReservationInteractor;
@@ -48,5 +51,12 @@ public class InventoryConfig {
             DomainEventPublisher domainEventPublisher) {
         return new CreateReservationInteractor(inventoryRepository, reservationMinutes,domainEventPublisher);
     }
+
+    @Bean
+    public CommitReservationUseCase CommitReservationUseCase(
+            InventoryRepository inventoryRepository) {
+        return new CommitReservationInteractor(inventoryRepository);
+    }
+
 
 }
