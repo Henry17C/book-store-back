@@ -2,10 +2,8 @@ package com.example.book_store_back.payment.application.usecases;
 
 import java.util.UUID;
 
-import org.springframework.transaction.annotation.Transactional;
-
 import com.example.book_store_back.payment.application.dtos.CreatePaymentCommand;
-import com.example.book_store_back.payment.application.dtos.PaymentIntentResult;
+import com.example.book_store_back.payment.application.dtos.PaymentSessionResult;
 import com.example.book_store_back.payment.application.ports.FetchOrderInfo;
 import com.example.book_store_back.payment.application.ports.PaymentGateway;
 import com.example.book_store_back.payment.application.ports.PaymentRepository;
@@ -14,14 +12,13 @@ import com.example.book_store_back.payment.domain.Money;
 import com.example.book_store_back.payment.domain.OrderId;
 import com.example.book_store_back.payment.domain.Payment;
 
-
-public class CreatePaymentIntentInteractor implements CreatePaymentIntentUseCase {
+public class CreatePaymentSessionInteractor implements CreatePaymentSessionUseCase {
 
     private final FetchOrderInfo fetchOrderInfoPort;
     private final PaymentGateway paymentGatewayPort;
     private final PaymentRepository paymentRepositoryPort;
 
-    public CreatePaymentIntentInteractor(
+    public CreatePaymentSessionInteractor(
             FetchOrderInfo fetchOrderInfoPort,
             PaymentGateway paymentGatewayPort,
             PaymentRepository paymentRepositoryPort) {
@@ -30,26 +27,24 @@ public class CreatePaymentIntentInteractor implements CreatePaymentIntentUseCase
         this.paymentRepositoryPort = paymentRepositoryPort;
     }
 
-    @Transactional
-    public String execute(CreatePaymentCommand command) {
+    @Override
+    public PaymentSessionResult execute(CreatePaymentCommand command) {
         OrderId orderId = new OrderId(UUID.fromString(command.rawOrderId()));
+        // 1. Obter el VO Money usando el adaptador
+        Money total = fetchOrderInfoPort.getOrderTotal(orderId);
 
-        // 1. Seguridad: Obtener el precio real desde el backend, no del frontend
-        Money amount = fetchOrderInfoPort.getOrderTotal(orderId);
+        // 2. Stripe genera la URL y el ID basándose en ese Money
+        PaymentSessionResult sessionDto = paymentGatewayPort.createSession(orderId, total);
 
-        // 2. Hablar con la pasarela a través del puerto
-        PaymentIntentResult intentResult = paymentGatewayPort.createPaymentIntent(orderId, amount);
+        // 4 . Crear la entidad de Dominio usando los Value Objects
+        GatewayTransactionId gatewayId = new GatewayTransactionId(sessionDto.sessionId());
 
-        // 3. Crear la entidad de Dominio usando los Value Objects
-        GatewayTransactionId gatewayId = new GatewayTransactionId(intentResult.gatewayTransactionId());
+        // 5. Crear la entidad de negocio (PENDING)
+        Payment payment = Payment.create(orderId, total, gatewayId);
 
-        Payment payment = Payment.create(orderId, amount, gatewayId);
-
-        // 4. Guardar en base de datos (estado PENDING)
+        // 6. Guardar en BD
         paymentRepositoryPort.save(payment);
 
-        // 5. Retornar solo el "client_secret" al controlador
-        //  String usará Frontend para inyectar el iframe de la tarjeta
-        return intentResult.clientSecret();
+        return sessionDto;
     }
 }

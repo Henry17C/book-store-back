@@ -2,16 +2,20 @@ package com.example.book_store_back.payment.infrastructure.api;
 
 import com.stripe.exception.SignatureVerificationException;
 import com.stripe.net.Webhook;
+
+import jakarta.servlet.http.HttpServletRequest;
+
 import com.stripe.model.Event;
-import com.stripe.model.EventDataObjectDeserializer;
-import com.stripe.model.PaymentIntent;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
+import com.stripe.model.checkout.Session;
 
-import com.example.book_store_back.payment.application.dtos.ProcessFailedPaymentCommand;
 import com.example.book_store_back.payment.application.dtos.ProcessSuccessfulPaymentCommand;
 import com.example.book_store_back.payment.application.usecases.ProcessFailedPaymentUseCase;
 import com.example.book_store_back.payment.application.usecases.ProcessSuccessfulPaymentUseCase;
@@ -24,7 +28,6 @@ public class StripeWebhookController {
     private final String webhookSecret;
     private final ProcessFailedPaymentUseCase processFailedPaymentUseCase;
 
-    // Inyectar el Caso de Uso y el secreto del webhook
     public StripeWebhookController(
             ProcessSuccessfulPaymentUseCase processSuccessfulPaymentUseCase,
             ProcessFailedPaymentUseCase processFailedPaymentUseCase,
@@ -32,58 +35,56 @@ public class StripeWebhookController {
         this.processSuccessfulPaymentUseCase = processSuccessfulPaymentUseCase;
         this.webhookSecret = webhookSecret;
         this.processFailedPaymentUseCase = processFailedPaymentUseCase;
+        String safePrefix = webhookSecret == null
+                ? "null"
+                : webhookSecret.substring(0, Math.min(12, webhookSecret.length()));
+        System.out.println("🔑 webhookSecret prefix=" + safePrefix
+                + " len=" + (webhookSecret == null ? 0 : webhookSecret.length()));
     }
 
-    @PostMapping("/stripe")
-    @Transactional // Iniciar la transacción
-    public ResponseEntity<String> handleStripeWebhook(
-            @RequestBody String payload, // ¡Debe ser String crudo!
-            @RequestHeader("Stripe-Signature") String sigHeader) {
+@PostMapping("/stripe")
+public ResponseEntity<String> handleStripeWebhook(
+        HttpServletRequest request,
+        @RequestHeader("Stripe-Signature") String sigHeader) throws IOException {
 
-        Event event;
+    byte[] rawBytes = request.getInputStream().readAllBytes();
+    String payload = new String(rawBytes, StandardCharsets.UTF_8);
 
-        try {
-            // 1. Validar la firma criptográfica. Si un hacker intenta enviar JSON falso,
-            // esto lanzará SignatureVerificationException.
-            event = Webhook.constructEvent(payload, sigHeader, webhookSecret);
+    Event event;
+    try {
+        event = Webhook.constructEvent(payload, sigHeader, webhookSecret);
+    } catch (SignatureVerificationException e) {
+    String sigPreview = sigHeader == null ? "null" : sigHeader.substring(0, Math.min(40, sigHeader.length()));
+    String secretPreview = webhookSecret == null ? "null" : webhookSecret.substring(0, Math.min(12, webhookSecret.length()));
+    System.err.println("❌ sigPreview=" + sigPreview
+            + " | secretPreview=" + secretPreview
+            + " | secretLen=" + (webhookSecret == null ? 0 : webhookSecret.length())
+            + " | payloadLen=" + payload.length()
+            + " | msg=" + e.getMessage());
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body("Firma inválida");
+    }
 
-        } catch (SignatureVerificationException e) {
-            System.err.println("⚠️ Alerta: Firma de webhook inválida.");
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body("Firma inválida");
-        } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body("Error procesando payload");
-        }
+        System.out.println("✅ Evento verificado. Tipo: " + event.getType());
 
-        // 2. Filtrar por el tipo de evento que nos interesa
-        if ("payment_intent.succeeded".equals(event.getType())) {
+        if ("checkout.session.completed".equals(event.getType())) {
+            System.out.println("🔥 1. Entró al IF de session.completed");
 
-            // 3. Extraer el PaymentIntent de adentro del evento de Stripe
-            EventDataObjectDeserializer dataObjectDeserializer = event.getDataObjectDeserializer();
+            if (event.getDataObjectDeserializer().getObject().isPresent()) {
+                Session session = (Session) event.getDataObjectDeserializer().getObject().get();
+                System.out.println("🔥 2. ID de Sesión recibido: " + session.getId());
+                System.out.println("🔥 3. Estado de pago recibido: " + session.getPaymentStatus());
 
-            if (dataObjectDeserializer.getObject().isPresent()) {
-                PaymentIntent paymentIntent = (PaymentIntent) dataObjectDeserializer.getObject().get();
-
-                // 4. Armar el comando con el ID (ej: pi_3Mxyz...) y ejecutar el Caso de Uso
-                ProcessSuccessfulPaymentCommand command = new ProcessSuccessfulPaymentCommand(paymentIntent.getId());
-
-                processSuccessfulPaymentUseCase.execute(command);
-            }
-        } else if ("payment_intent.payment_failed".equals(event.getType())) {
-            EventDataObjectDeserializer dataObjectDeserializer = event.getDataObjectDeserializer();
-
-            if (dataObjectDeserializer.getObject().isPresent()) {
-                PaymentIntent paymentIntent = (PaymentIntent) dataObjectDeserializer.getObject().get();
-
-                // Ejecutar el caso de uso de fallo
-                ProcessFailedPaymentCommand command = new ProcessFailedPaymentCommand(paymentIntent.getId());
-
-                processFailedPaymentUseCase.execute(command);
+                if ("paid".equals(session.getPaymentStatus())) {
+                    System.out.println("🔥 4. Llamando al Caso de Uso...");
+                    ProcessSuccessfulPaymentCommand command = new ProcessSuccessfulPaymentCommand(session.getId());
+                    processSuccessfulPaymentUseCase.execute(command);
+                    System.out.println("🔥 5. Caso de Uso finalizado con éxito");
+                } else {
+                    System.out.println("❌ El estado no es 'paid', es: " + session.getPaymentStatus());
+                }
             }
         }
-
-        // 5. Siempre retornar 200 OK rápido.
-        // Si no devuelve 200, Stripe asumirá que el servidor falló y reintentará
-        // enviar el mismo webhook durante varios días.
         return ResponseEntity.ok("Success");
     }
+
 }

@@ -5,6 +5,8 @@ import com.example.book_store_back.payment.application.ports.PaymentRepository;
 import com.example.book_store_back.payment.domain.GatewayTransactionId;
 import com.example.book_store_back.payment.domain.Payment;
 
+import jakarta.transaction.Transactional;
+
 public class ProcessSuccessfulPaymentInteractor implements ProcessSuccessfulPaymentUseCase{
     
 
@@ -14,6 +16,7 @@ public class ProcessSuccessfulPaymentInteractor implements ProcessSuccessfulPaym
         this.paymentRepository = paymentRepository;
     }
     @Override
+    @Transactional 
     public void execute(ProcessSuccessfulPaymentCommand command) {
         
         // 1. Convertir el texto que llegó en el webhook al Value Object

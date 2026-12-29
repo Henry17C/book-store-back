@@ -38,7 +38,7 @@ public class PaymentRepositoryAdapter implements PaymentRepository {
     @Override
     public Optional<Payment> findByGatewayTransactionId(GatewayTransactionId gatewayTransactionId) {
 
-        PaymentJpaEntity entity = jpaRepository.findByGatewayTransactionId(gatewayTransactionId.toString())
+        PaymentJpaEntity entity = jpaRepository.findByGatewayTransactionId(gatewayTransactionId.value())
                 .orElseThrow(() -> {
                     return new IllegalArgumentException("Pago no encontrado.");
                 });
